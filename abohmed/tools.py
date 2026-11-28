@@ -1,7 +1,7 @@
-"""إدارة الأدوات الخارجية: ffmpeg / ffprobe / ffplay / yt-dlp.
+"""إدارة الأدوات الخارجية: ffmpeg / ffprobe / yt-dlp.
 
-نسخة وحدة بس من ffmpeg: بتنزل أول مرة على مجلد بيانات التطبيق وبتضل هناك
-(مش مدموجة جوا الـ exe)، فالـ exe بيضل خفيف والتحديثات صغيرة.
+نسخة وحدة بس من ffmpeg: بتنزل أول مرة على مجلد بيانات التطبيق وبتضل هناك،
+وكل تطبيقات أبوحميد بتستخدم نفس النسخة (مش مدموجة جوا أي exe).
 """
 import os
 import shutil
@@ -41,19 +41,15 @@ def ffprobe():
     return find("ffprobe")
 
 
-def ffplay():
-    return find("ffplay")
-
-
 def ytdlp():
     return find("yt-dlp")
 
 
-def missing() -> list:
+def missing(needs=("ffmpeg", "yt-dlp")) -> list:
     m = []
-    if not (ffmpeg() and ffprobe() and ffplay()):
+    if "ffmpeg" in needs and not (ffmpeg() and ffprobe()):
         m.append("ffmpeg")
-    if not ytdlp():
+    if "yt-dlp" in needs and not ytdlp():
         m.append("yt-dlp")
     return m
 
@@ -104,7 +100,7 @@ def install_ffmpeg(progress=None) -> None:
                 with zipfile.ZipFile(z) as zf:
                     for member in zf.namelist():
                         base = member.rsplit("/", 1)[-1].lower()
-                        if base in ("ffmpeg.exe", "ffprobe.exe", "ffplay.exe"):
+                        if base in ("ffmpeg.exe", "ffprobe.exe"):
                             with zf.open(member) as src, open(bin_dir() / base, "wb") as dst:
                                 shutil.copyfileobj(src, dst)
             if ffmpeg() and ffprobe():
@@ -153,19 +149,3 @@ def probe(path: str) -> dict:
         pass
     return {"duration": dur, "has_audio": a is not None,
             "width": int(v.get("width") or 0), "height": int(v.get("height") or 0), "fps": fps}
-
-
-def play_fullscreen(video: Path, timeout=20) -> None:
-    """يشغّل فيديو (المقدمة/الخاتمة) شاشة كاملة مع الصوت. Esc للتخطي."""
-    exe = ffplay()
-    if not exe or not Path(video).exists():
-        return
-    try:
-        p = popen([exe, "-autoexit", "-fs", "-noborder", "-alwaysontop", "-loglevel", "quiet",
-                   "-window_title", "ABOHMED STUDIO", str(video)],
-                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        p.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        p.kill()
-    except Exception as e:
-        log.warning("video play failed: %s", e)

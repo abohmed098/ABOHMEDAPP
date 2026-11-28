@@ -1,8 +1,8 @@
-"""التحديث التلقائي من GitHub Releases.
+"""التحديث التلقائي من GitHub Releases (للمتجر ولكل تطبيق).
 
-كل ما يفتح التطبيق: بيسأل GitHub عن آخر إصدار.
+كل تطبيق لما يفتح بيسأل GitHub عن آخر إصدار:
 - إذا ما في جديد → بيكمل عادي.
-- إذا في جديد → إجباري: بينزل الـ exe الجديد، بيبدّله مكان القديم، وبيعيد التشغيل.
+- إذا في جديد → إجباري: بينزل الـ exe الجديد تبعه، بيبدّله مكان القديم، وبيعيد التشغيل.
 
 طريقة التبديل: الويندوز بيسمح نعيد تسمية exe شغّال، فبنسمي القديم .old
 وبنحط الجديد مكانه، والـ .old بينمسح أول ما يفتح التطبيق المرة الجاية.
@@ -14,14 +14,14 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from .config import EXE_ASSET_NAME, IS_FROZEN, RELEASES_API
+from .config import IS_FROZEN, RELEASES_API
 from .logger import log
 from .tools import UA, download_file
 from .version import VERSION
 
 
-def _ver(s: str) -> tuple:
-    s = s.strip().lstrip("vV")
+def ver(s: str) -> tuple:
+    s = (s or "").strip().lstrip("vV")
     parts = []
     for p in s.split("."):
         num = "".join(ch for ch in p if ch.isdigit())
@@ -29,23 +29,28 @@ def _ver(s: str) -> tuple:
     return tuple(parts + [0] * (3 - len(parts)))
 
 
-def check() -> dict | None:
-    """يرجع معلومات الإصدار الجديد إذا موجود، وإلا None."""
+def latest() -> dict | None:
+    """آخر إصدار على GitHub: {version, notes, assets: {اسم: رابط}}"""
     try:
         req = urllib.request.Request(RELEASES_API, headers={**UA, "Accept": "application/vnd.github+json"})
         with urllib.request.urlopen(req, timeout=6) as r:
             data = json.loads(r.read().decode("utf-8"))
     except Exception as e:
-        log.info("update check skipped: %s", e)
+        log.info("release check skipped: %s", e)
         return None
-    tag = data.get("tag_name", "")
-    if _ver(tag) <= _ver(VERSION):
+    return {"version": (data.get("tag_name") or "").lstrip("vV"), "notes": data.get("body") or "",
+            "assets": {a["name"]: a["browser_download_url"] for a in data.get("assets", [])}}
+
+
+def check(asset_name: str, rel: dict | None = None) -> dict | None:
+    """يرجع معلومات التحديث إذا في إصدار أجدد من اللي شغّال، وإلا None."""
+    rel = rel or latest()
+    if not rel or ver(rel["version"]) <= ver(VERSION):
         return None
-    asset = next((a for a in data.get("assets", []) if a.get("name") == EXE_ASSET_NAME), None)
-    if not asset:
+    url = rel["assets"].get(asset_name)
+    if not url:
         return None
-    return {"version": tag.lstrip("vV"), "notes": data.get("body") or "", "url": asset["browser_download_url"],
-            "size": asset.get("size", 0)}
+    return {"version": rel["version"], "notes": rel["notes"], "url": url}
 
 
 def current_exe() -> Path:
@@ -61,6 +66,13 @@ def cleanup_old() -> None:
             old.unlink()
     except Exception:
         pass
+
+
+def launch(exe, args=()) -> None:
+    """تشغيل exe ثاني من أبوحميد (بيئة نظيفة عشان PyInstaller)."""
+    env = dict(os.environ)
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    subprocess.Popen([str(exe), *args], env=env, cwd=str(Path(exe).parent), close_fds=True)
 
 
 def apply(info: dict, progress=None) -> None:
@@ -79,8 +91,10 @@ def apply(info: dict, progress=None) -> None:
     except Exception:
         os.rename(old, exe)  # رجّع القديم إذا صار إشي
         raise
-    env = dict(os.environ)
-    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-    subprocess.Popen([str(exe)], env=env, close_fds=True)
+    try:
+        (exe.parent / "version.txt").write_text(info["version"], encoding="utf-8")
+    except Exception:
+        pass
+    launch(exe)
     log.info("updated to %s, restarting", info["version"])
     os._exit(0)

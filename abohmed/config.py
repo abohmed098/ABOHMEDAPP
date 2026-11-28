@@ -8,7 +8,10 @@ APP_TITLE = "تطبيق أبوحميد"
 GITHUB_REPO = "abohmed098/ABOHMEDAPP"
 GITHUB_URL = f"https://github.com/{GITHUB_REPO}"
 RELEASES_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
-EXE_ASSET_NAME = "ABOHMEDAPP.exe"
+RELEASE_DL = f"https://github.com/{GITHUB_REPO}/releases/latest/download/"
+CATALOG_URL = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/apps.json"
+HUB_EXE = "ABOHMEDAPP.exe"
+SHORTCUT_SUFFIX = " - أبوحميد"
 
 IS_WINDOWS = sys.platform == "win32"
 IS_FROZEN = getattr(sys, "frozen", False)
@@ -41,6 +44,16 @@ def data_dir() -> Path:
     else:
         root = Path.home() / ".local" / "share"
     d = root / APP_NAME
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def apps_dir() -> Path:
+    """التطبيقات اللي بتنزل من المتجر بتتثبت جنب المتجر: <مكان التثبيت>\\apps\\<id>"""
+    if IS_FROZEN:
+        d = Path(sys.executable).resolve().parent / "apps"
+    else:
+        d = data_dir() / "apps"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

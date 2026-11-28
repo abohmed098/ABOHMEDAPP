@@ -1,4 +1,4 @@
-# بيبني ABOHMEDAPP.exe على ويندوز وبينشره كإصدار (Release) جديد
+# بيبني المتجر + كل التطبيقات + ملف التثبيت (Setup) على ويندوز، وبينشرهم كإصدار جديد
 # بيشتغل لحاله كل ما يتغير رقم الإصدار بـ abohmed/version.py
 name: Build & Release
 
@@ -31,26 +31,30 @@ jobs:
         shell: bash
         run: echo "v=$(python -c 'from abohmed.version import VERSION; print(VERSION)')" >> "$GITHUB_OUTPUT"
 
-      - name: Build exe
-        run: >
-          pyinstaller run.py --noconfirm --onefile --windowed
-          --name ABOHMEDAPP
-          --icon assets/icon.ico
-          --add-data "assets;assets"
-          --collect-data customtkinter
-          --collect-all tkinterdnd2
+      - name: Build all exe
+        run: python build.py
 
-      - name: Zip
+      - name: Arabic language for installer
         shell: pwsh
-        run: Compress-Archive -Path dist/ABOHMEDAPP.exe -DestinationPath dist/ABOHMEDAPP.zip
+        continue-on-error: true
+        run: Invoke-WebRequest "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/Arabic.isl" -OutFile installer/Arabic.isl
+
+      - name: Build Setup
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.ver.outputs.v }}
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc installer\setup.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.v }}
-          name: تطبيق أبوحميد v${{ steps.ver.outputs.v }}
+          name: تطبيقات أبوحميد v${{ steps.ver.outputs.v }}
           body_path: RELEASE_NOTES.md
           make_latest: true
           files: |
-            dist/ABOHMEDAPP.exe
-            dist/ABOHMEDAPP.zip
+            dist/*.exe
