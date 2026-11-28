@@ -51,10 +51,28 @@ def font(size=14, bold=False):
     return ctk.CTkFont(family=C.FONT, size=size, weight="bold" if bold else "normal")
 
 
+def rtl(text):
+    """الويندوز بيرتب السطر من الشمال لليمين، فالنص العربي اللي فيه إنجليزي أو أرقام
+    بيتلخبط (مثلاً "10MB" بتنط لأول السطر). منغلّفه بعلامة RTL عشان يترتب صح."""
+    if isinstance(text, str) and C.IS_WINDOWS and any("\u0600" <= ch <= "\u06ff" for ch in text):
+        return "\n".join("\u202b" + line + "\u202c" for line in text.split("\n"))
+    return text
+
+
+class RTLLabel(ctk.CTkLabel):
+    def __init__(self, master, text="", **kw):
+        super().__init__(master, text=rtl(text), **kw)
+
+    def configure(self, require_redraw=False, **kw):
+        if "text" in kw:
+            kw["text"] = rtl(kw["text"])
+        return super().configure(require_redraw=require_redraw, **kw)
+
+
 def label(master, text="", size=14, bold=False, color=C.TEXT, **kw):
     kw.setdefault("anchor", "e")
     kw.setdefault("justify", "right")
-    return ctk.CTkLabel(master, text=text, font=font(size, bold), text_color=color, **kw)
+    return RTLLabel(master, text=text, font=font(size, bold), text_color=color, **kw)
 
 
 def button(master, text, command, primary=True, width=140, **kw):
@@ -66,7 +84,7 @@ def button(master, text, command, primary=True, width=140, **kw):
         kw.setdefault("fg_color", C.PANEL_2)
         kw.setdefault("hover_color", "#35312C")
         kw.setdefault("text_color", C.TEXT)
-    return ctk.CTkButton(master, text=text, command=command, width=width, height=38,
+    return ctk.CTkButton(master, text=rtl(text), command=command, width=width, height=38,
                          corner_radius=10, font=font(14, True), **kw)
 
 

@@ -95,6 +95,12 @@ def apply(info: dict, progress=None) -> None:
         (exe.parent / "version.txt").write_text(info["version"], encoding="utf-8")
     except Exception:
         pass
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)  # تحديث أيقونات الويندوز
+        except Exception:
+            pass
     launch(exe)
     log.info("updated to %s, restarting", info["version"])
     os._exit(0)

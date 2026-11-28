@@ -65,6 +65,17 @@ def make_shortcut(lnk: Path, target: Path, desc="") -> bool:
     return ok
 
 
+def refresh_icon_cache():
+    """يخلّي الويندوز يعيد رسم الأيقونات (بدل ما يضل عارض القديمة)."""
+    if not C.IS_WINDOWS:
+        return
+    try:
+        import ctypes
+        ctypes.windll.shell32.SHChangeNotify(0x08000000, 0x0000, None, None)  # SHCNE_ASSOCCHANGED
+    except Exception as e:
+        log.warning("icon cache refresh failed: %s", e)
+
+
 def shortcut_exists(lnk: Path) -> bool:
     return lnk.exists() or lnk.with_suffix(".url").exists()
 
@@ -179,6 +190,7 @@ class AppCard(ctk.CTkFrame):
         if self.hub.release:
             (self.dir / "version.txt").write_text(self.hub.release["version"], encoding="utf-8")
         ok = make_shortcut(self.shortcut, self.exe, self.app.get("desc", ""))
+        refresh_icon_cache()
         log.info("installed %s", self.app["id"])
         ui(self._installed, ok)
 
@@ -265,15 +277,46 @@ class HubWindow(AppWindow):
         for i in range(2):
             self.grid_frame.grid_columnconfigure(i, weight=1, uniform="c")
         self.render()
-        bg(self.ensure_shortcuts)
+        cards = [w for w in self.grid_frame.winfo_children() if isinstance(w, AppCard)]
+        bg(self.ensure_shortcuts, cards)
 
-    def ensure_shortcuts(self):
-        """أي تطبيق مثبّت وما إله أيقونة على سطح المكتب → نعملها."""
-        for a in self.apps:
-            exe = C.apps_dir() / a["id"] / a["exe"]
-            lnk = C.desktop_dir() / f"{a['name']}{C.SHORTCUT_SUFFIX}.lnk"
-            if exe.exists() and not shortcut_exists(lnk):
-                make_shortcut(lnk, exe, a.get("desc", ""))
+    def ensure_shortcuts(self, cards):
+        """صيانة التطبيقات المثبّتة كل ما يفتح المتجر:
+        - إذا في إصدار أجدد → بيحدّثه بالخلفية (ما بيستنى صاحبه يفتحه).
+        - إذا الأيقونة ناقصة أو التطبيق تحدّث → بيعمل أيقونة سطح المكتب من جديد.
+        - بيحدّث كاش أيقونات الويندوز عشان تبين الأيقونة الصح."""
+        changed = False
+        for card in cards:
+            a = card.app
+            if not card.installed():
+                continue
+            updated = False
+            url = self.asset_url(a["exe"])
+            if url and self.release and updater.ver(card.installed_version()) < updater.ver(self.release["version"]):
+                ui(card.state_lbl.configure, text="⬆ بنحدّث...", text_color=C.ORANGE)
+                try:
+                    new = card.exe.with_suffix(".new")
+                    tools.download_file(url, new)
+                    old = card.exe.with_suffix(".old")
+                    old.unlink(missing_ok=True)
+                    card.exe.rename(old)  # بيزبط حتى لو التطبيق مفتوح
+                    new.rename(card.exe)
+                    try:
+                        old.unlink()
+                    except Exception:
+                        pass  # التطبيق مفتوح — بينمسح لحاله المرة الجاية
+                    (card.dir / "version.txt").write_text(self.release["version"], encoding="utf-8")
+                    updated = True
+                    log.info("hub updated %s to %s", a["id"], self.release["version"])
+                except Exception as e:
+                    log.warning("hub update %s failed: %s", a["id"], e)
+                ui(card.refresh)
+            if updated or not shortcut_exists(card.shortcut):
+                card.shortcut.unlink(missing_ok=True)
+                make_shortcut(card.shortcut, card.exe, a.get("desc", ""))
+                changed = True
+        if changed:
+            refresh_icon_cache()
 
     def render(self):
         for w in self.grid_frame.winfo_children():
