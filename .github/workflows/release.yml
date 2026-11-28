@@ -1,0 +1,56 @@
+# بيبني ABOHMEDAPP.exe على ويندوز وبينشره كإصدار (Release) جديد
+# بيشتغل لحاله كل ما يتغير رقم الإصدار بـ abohmed/version.py
+name: Build & Release
+
+on:
+  push:
+    branches: [main]
+    paths: ["abohmed/version.py"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Read version
+        id: ver
+        shell: bash
+        run: echo "v=$(python -c 'from abohmed.version import VERSION; print(VERSION)')" >> "$GITHUB_OUTPUT"
+
+      - name: Build exe
+        run: >
+          pyinstaller run.py --noconfirm --onefile --windowed
+          --name ABOHMEDAPP
+          --icon assets/icon.ico
+          --add-data "assets;assets"
+          --collect-data customtkinter
+          --collect-all tkinterdnd2
+
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path dist/ABOHMEDAPP.exe -DestinationPath dist/ABOHMEDAPP.zip
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.v }}
+          name: تطبيق أبوحميد v${{ steps.ver.outputs.v }}
+          body_path: RELEASE_NOTES.md
+          make_latest: true
+          files: |
+            dist/ABOHMEDAPP.exe
+            dist/ABOHMEDAPP.zip
