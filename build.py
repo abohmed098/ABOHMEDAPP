@@ -13,15 +13,17 @@ apps = json.loads((ROOT / "apps.json").read_text(encoding="utf-8"))["apps"]
 entries = ROOT / "build" / "entries"
 entries.mkdir(parents=True, exist_ok=True)
 
-targets = [("ABOHMEDAPP", "from abohmed.hub import main\nmain()\n")]
+targets = [("ABOHMEDAPP", "from abohmed.hub import main\nmain()\n", ROOT / "assets" / "icon.ico")]
 for a in apps:
-    targets.append((Path(a["exe"]).stem, f'from abohmed.programs import main\nmain("{a["id"]}")\n'))
+    ico = ROOT / "assets" / "apps" / f"{a['id']}.ico"
+    targets.append((Path(a["exe"]).stem, f'from abohmed.programs import main\nmain("{a["id"]}")\n',
+                    ico if ico.exists() else ROOT / "assets" / "icon.ico"))
 
-for name, code in targets:
+for name, code, icon in targets:
     script = entries / f"{name}.py"
     script.write_text(code, encoding="utf-8")
     cmd = [sys.executable, "-m", "PyInstaller", str(script), "--noconfirm", "--onefile", "--windowed",
-           "--name", name, "--icon", str(ROOT / "assets" / "icon.ico"),
+           "--name", name, "--icon", str(icon),
            "--paths", str(ROOT),
            "--add-data", f"{ROOT / 'assets'}{SEP}assets",
            "--add-data", f"{ROOT / 'apps.json'}{SEP}.",
@@ -31,4 +33,4 @@ for name, code in targets:
            "--distpath", str(ROOT / "dist")]
     print(">>", name, flush=True)
     subprocess.check_call(cmd)
-print("built:", [n for n, _ in targets])
+print("built:", [t[0] for t in targets])

@@ -6,6 +6,7 @@
 import json
 import shutil
 import urllib.request
+from pathlib import Path
 
 import customtkinter as ctk
 
@@ -14,31 +15,81 @@ from . import tools, updater
 from .logger import log
 from .programs import catalog as bundled_catalog
 from .shell import AppWindow, run
-from .ui import bg, button, card, label, progress, ui
+from .ui import bg, button, label, progress, ui
 
 PS_SHORTCUT = r"""
-$d = [Environment]::GetFolderPath('Desktop')
-$s = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d $env:AH_NAME))
+$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:AH_LNK)
 $s.TargetPath = $env:AH_TARGET
 $s.WorkingDirectory = Split-Path $env:AH_TARGET
 $s.IconLocation = $env:AH_TARGET + ',0'
+$s.Description = $env:AH_DESC
 $s.Save()
 """
-PS_DEL_SHORTCUT = r"""
-$p = Join-Path ([Environment]::GetFolderPath('Desktop')) $env:AH_NAME
-if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force }
-"""
 
 
-def _ps(script, env):
+def _ps(script, env) -> str:
+    """تشغيل PowerShell بأمان (EncodedCommand = بدون مشاكل عربي أو علامات تنصيص)."""
     if not C.IS_WINDOWS:
-        return
+        return ""
+    import base64
     import os
+    import subprocess
     e = dict(os.environ)
     e.update(env)
-    import subprocess
-    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
-                   env=e, creationflags=tools.NO_WINDOW, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+    enc = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                        "-EncodedCommand", enc], env=e, creationflags=tools.NO_WINDOW,
+                       stdin=subprocess.DEVNULL, capture_output=True, timeout=40)
+    out = (r.stdout + r.stderr).decode("utf-8", "replace").strip()
+    if r.returncode != 0 or out:
+        log.warning("powershell rc=%s: %s", r.returncode, out[:500])
+    return out
+
+
+def make_shortcut(lnk: Path, target: Path, desc="") -> bool:
+    try:
+        _ps(PS_SHORTCUT, {"AH_LNK": str(lnk), "AH_TARGET": str(target), "AH_DESC": desc})
+    except Exception as e:
+        log.warning("powershell shortcut failed: %s", e)
+    ok = lnk.exists()
+    if not ok and C.IS_WINDOWS:
+        # بديل بدون PowerShell: اختصار .url بأيقونة التطبيق
+        try:
+            url = lnk.with_suffix(".url")
+            url.write_text("[InternetShortcut]\r\nURL=" + target.as_uri() + "\r\nIconFile=" + str(target) +
+                           "\r\nIconIndex=0\r\n", encoding="utf-8")
+            ok = url.exists()
+        except Exception as e:
+            log.warning("url shortcut failed: %s", e)
+    log.info("shortcut %s -> %s", lnk, ok)
+    return ok
+
+
+def shortcut_exists(lnk: Path) -> bool:
+    return lnk.exists() or lnk.with_suffix(".url").exists()
+
+
+def icon_path(app):
+    """مسار أيقونة التطبيق: من داخل المتجر، أو بتنزل من GitHub (لتطبيق جديد). بتنادى بالخلفية."""
+    p = C.resource_path(f"assets/apps/{app['id']}.png")
+    if p.exists():
+        return p
+    p = C.data_dir() / "icons" / f"{app['id']}.png"
+    if not p.exists():
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tools.download_file(C.ICONS_URL + f"{app['id']}.png", p)
+        except Exception:
+            return None
+    return p
+
+
+def icon_image(path, size=58):
+    from PIL import Image
+    try:
+        return ctk.CTkImage(Image.open(path), size=(size, size)) if path else None
+    except Exception:
+        return None
 
 
 def remote_catalog():
@@ -57,12 +108,16 @@ class AppCard(ctk.CTkFrame):
         self.hub, self.app = hub, app
         self.dir = C.apps_dir() / app["id"]
         self.exe = self.dir / app["exe"]
-        self.shortcut = f"{app['name']}{C.SHORTCUT_SUFFIX}.lnk"
+        self.shortcut = C.desktop_dir() / f"{app['name']}{C.SHORTCUT_SUFFIX}.lnk"
 
         top = ctk.CTkFrame(self, fg_color="transparent")
         top.pack(fill="x", padx=16, pady=(16, 6))
-        icon = ctk.CTkLabel(top, text=app.get("emoji", "🧩"), width=58, height=58, corner_radius=14,
-                            fg_color=C.ORANGE, font=ctk.CTkFont(size=28))
+        img = icon_image(hub.icons.get(app["id"]) or icon_path(app))
+        if img:
+            icon = ctk.CTkLabel(top, image=img, text="")
+        else:
+            icon = ctk.CTkLabel(top, text=app.get("emoji", "🧩"), width=58, height=58, corner_radius=14,
+                                fg_color=C.ORANGE, font=ctk.CTkFont(size=28))
         icon.pack(side="right")
         names = ctk.CTkFrame(top, fg_color="transparent")
         names.pack(side="right", fill="x", expand=True, padx=12)
@@ -91,7 +146,7 @@ class AppCard(ctk.CTkFrame):
         self.bar.pack_forget()
         if self.installed():
             v = self.installed_version()
-            self.state_lbl.configure(text=f"✅ مثبّت" + (f"  •  v{v}" if v else ""), text_color=C.GREEN)
+            self.state_lbl.configure(text="✅ مثبّت" + (f"  •  v{v}" if v else ""), text_color=C.GREEN)
             button(self.btns, "▶  فتح", self.open, width=120).pack(side="right")
             button(self.btns, "🗑  إزالة", self.uninstall, primary=False, width=110).pack(side="right", padx=8)
         else:
@@ -123,13 +178,17 @@ class AppCard(ctk.CTkFrame):
         tools.download_file(url, self.exe, prog)
         if self.hub.release:
             (self.dir / "version.txt").write_text(self.hub.release["version"], encoding="utf-8")
-        _ps(PS_SHORTCUT, {"AH_NAME": self.shortcut, "AH_TARGET": str(self.exe)})
+        ok = make_shortcut(self.shortcut, self.exe, self.app.get("desc", ""))
         log.info("installed %s", self.app["id"])
-        ui(self._installed)
+        ui(self._installed, ok)
 
-    def _installed(self):
+    def _installed(self, shortcut_ok):
         self.refresh()
-        self.state_lbl.configure(text="✅ تثبّت! وفي اختصار إله على سطح المكتب", text_color=C.GREEN)
+        if shortcut_ok:
+            self.state_lbl.configure(text="✅ تثبّت! وإله أيقونة على سطح المكتب", text_color=C.GREEN)
+        else:
+            self.state_lbl.configure(text="✅ تثبّت — بس ما قدرت أعمل أيقونة على سطح المكتب (شوف ملف الأخطاء)",
+                                     text_color=C.YELLOW)
 
     def _fail(self, e):
         self.refresh()
@@ -154,7 +213,11 @@ class AppCard(ctk.CTkFrame):
             return
         except FileNotFoundError:
             pass
-        bg(_ps, PS_DEL_SHORTCUT, {"AH_NAME": self.shortcut})
+        try:
+            self.shortcut.unlink(missing_ok=True)
+            self.shortcut.with_suffix(".url").unlink(missing_ok=True)
+        except Exception as e:
+            log.warning("shortcut delete failed: %s", e)
         log.info("uninstalled %s", self.app["id"])
         self.refresh()
         self.state_lbl.configure(text="انشال ✅", text_color=C.MUTED)
@@ -170,6 +233,7 @@ class HubWindow(AppWindow):
         super().__init__()
         self.release = None
         self.apps = bundled_catalog()
+        self.icons = {}
 
     def asset_url(self, name):
         return (self.release or {}).get("assets", {}).get(name)
@@ -177,7 +241,9 @@ class HubWindow(AppWindow):
     def boot(self):
         def work():
             rel = updater.latest()
-            cat = remote_catalog()
+            cat = remote_catalog() or self.apps
+            for a in cat:
+                self.icons[a["id"]] = icon_path(a)
             ui(self._booted, rel, cat)
         bg(work)
 
@@ -199,6 +265,15 @@ class HubWindow(AppWindow):
         for i in range(2):
             self.grid_frame.grid_columnconfigure(i, weight=1, uniform="c")
         self.render()
+        bg(self.ensure_shortcuts)
+
+    def ensure_shortcuts(self):
+        """أي تطبيق مثبّت وما إله أيقونة على سطح المكتب → نعملها."""
+        for a in self.apps:
+            exe = C.apps_dir() / a["id"] / a["exe"]
+            lnk = C.desktop_dir() / f"{a['name']}{C.SHORTCUT_SUFFIX}.lnk"
+            if exe.exists() and not shortcut_exists(lnk):
+                make_shortcut(lnk, exe, a.get("desc", ""))
 
     def render(self):
         for w in self.grid_frame.winfo_children():

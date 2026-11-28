@@ -24,21 +24,28 @@ except Exception:  # بدون سحب وإفلات إذا المكتبة مش م�
     TkinterDnD, _DnD = None, object
 
 
-def set_icon(win):
+def set_icon(win, name="icon"):
+    """name = icon (ح) أو apps/<id> لأيقونة التطبيق."""
+    ico = C.resource_path(f"assets/{name}.ico")
+    if not ico.exists():
+        name, ico = "icon", C.resource_path("assets/icon.ico")
     try:
         if C.IS_WINDOWS:
-            win.iconbitmap(str(C.resource_path("assets/icon.ico")))
+            win.iconbitmap(str(ico))
         else:
             from tkinter import PhotoImage
-            win._icon = PhotoImage(file=str(C.resource_path("assets/icon.png")))
+            win._icon = PhotoImage(file=str(C.resource_path(f"assets/{name}.png")))
             win.iconphoto(True, win._icon)
     except Exception:
         pass
 
 
-def logo_image(size):
+def logo_image(size, name="icon"):
     from PIL import Image
-    return ctk.CTkImage(Image.open(C.resource_path("assets/icon.png")), size=(size, size))
+    p = C.resource_path(f"assets/{name}.png")
+    if not p.exists():
+        p = C.resource_path("assets/icon.png")
+    return ctk.CTkImage(Image.open(p), size=(size, size))
 
 
 class AppWindow(ctk.CTk, _DnD):
@@ -48,6 +55,7 @@ class AppWindow(ctk.CTk, _DnD):
     EXE = C.HUB_EXE
     NEEDS: tuple = ()
     SIZE = "980x680"
+    ICON = "icon"
 
     def __init__(self):
         super().__init__(fg_color=C.DARK)
@@ -60,7 +68,7 @@ class AppWindow(ctk.CTk, _DnD):
         self.title(f"{self.TITLE}  —  أبوحميد  v{VERSION}")
         self.geometry(self.SIZE)
         self.minsize(860, 600)
-        set_icon(self)
+        set_icon(self, self.ICON)
         self.report_callback_exception = self._tk_error
         self._built = False
 
@@ -74,7 +82,7 @@ class AppWindow(ctk.CTk, _DnD):
         bar.pack(fill="x")
         bar.pack_propagate(False)
         try:
-            ctk.CTkLabel(bar, image=logo_image(46), text="").pack(side="right", padx=(10, 18))
+            ctk.CTkLabel(bar, image=logo_image(46, self.ICON), text="").pack(side="right", padx=(10, 18))
         except Exception:
             pass
         names = ctk.CTkFrame(bar, fg_color="transparent")
@@ -123,7 +131,7 @@ class _Dialog(ctk.CTkToplevel):
         self.title(title)
         self.geometry(f"520x{height}")
         self.resizable(False, False)
-        self.after(250, lambda: set_icon(self))
+        self.after(250, lambda: set_icon(self, app.ICON))
         self.protocol("WM_DELETE_WINDOW", self.on_x)
         self.lift()
         self.attributes("-topmost", True)

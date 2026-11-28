@@ -76,6 +76,7 @@ def make_window(app_id: str):
         TITLE = info["name"]
         EXE = info["exe"]
         NEEDS = needs
+        ICON = f"apps/{app_id}"
 
         def build(self):
             self.topbar("تطبيقات أبوحميد · ABOHMED STUDIO")

@@ -52,3 +52,4 @@ Filename: "{cmd}"; Parameters: "/C taskkill /F /IM ABOHMED_*.exe"; Flags: runhid
 Type: filesandordirs; Name: "{app}\apps"
 Type: files; Name: "{app}\*.old"
 Type: files; Name: "{userdesktop}\* - أبوحميد.lnk"
+Type: files; Name: "{userdesktop}\* - أبوحميد.url"

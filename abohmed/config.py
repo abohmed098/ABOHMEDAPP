@@ -70,8 +70,7 @@ def logs_dir() -> Path:
     return d
 
 
-def downloads_dir() -> Path:
-    """مجلد Downloads الحقيقي بالويندوز (حتى لو منقول لقرص ثاني)."""
+def _known_folder(guid_str: str):
     if IS_WINDOWS:
         try:
             import ctypes
@@ -82,7 +81,7 @@ def downloads_dir() -> Path:
                 _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD),
                             ("Data3", wintypes.WORD), ("Data4", ctypes.c_ubyte * 8)]
 
-            u = uuid.UUID("{374DE290-123F-4565-9164-39C4925E467B}")
+            u = uuid.UUID(guid_str)
             guid = GUID(u.fields[0], u.fields[1], u.fields[2],
                         (ctypes.c_ubyte * 8).from_buffer_copy(u.bytes[8:]))
             p = ctypes.c_wchar_p()
@@ -92,7 +91,20 @@ def downloads_dir() -> Path:
                 return path
         except Exception:
             pass
-    return Path.home() / "Downloads"
+    return None
+
+
+def downloads_dir() -> Path:
+    """مجلد Downloads الحقيقي بالويندوز (حتى لو منقول لقرص ثاني)."""
+    return _known_folder("{374DE290-123F-4565-9164-39C4925E467B}") or Path.home() / "Downloads"
+
+
+def desktop_dir() -> Path:
+    """سطح المكتب الحقيقي (حتى لو على OneDrive)."""
+    return _known_folder("{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}") or Path.home() / "Desktop"
+
+
+ICONS_URL = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/assets/apps/"
 
 
 def output_dir(sub: str) -> Path:
